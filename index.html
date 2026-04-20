@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<title>세균전 전략 — 프로토타입 v0.1</title>
+<style>
+  :root {
+    --bg: #0f1420;
+    --panel: #1a2033;
+    --border: #2a3450;
+    --text: #e6ecff;
+    --muted: #8a94b4;
+    --p1: #4fc3ff;
+    --p1-dim: #1f5a7a;
+    --p2: #ff5f6d;
+    --p2-dim: #7a1f28;
+    --point: #ffd24a;
+    --accent: #8cff9a;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    gap: 16px;
+    padding: 16px;
+    min-height: 100vh;
+  }
+  h1 { margin: 0 0 4px; font-size: 18px; }
+  h2 { margin: 16px 0 8px; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+  .side { width: 280px; display: flex; flex-direction: column; gap: 12px; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  .board-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  #board {
+    display: grid;
+    grid-template-columns: repeat(13, 38px);
+    grid-template-rows: repeat(13, 38px);
+    gap: 2px;
+    background: var(--border);
+    padding: 2px;
+    border-radius: 6px;
+  }
+  .cell {
+    background: #141a2a;
+    border-radius: 3px;
+    position: relative;
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+  .cell:hover { background: #1e2740; }
+  .cell.p1 { background: var(--p1); }
+  .cell.p2 { background: var(--p2); }
+  .cell.point::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border: 2px solid var(--point);
+    border-radius: 3px;
+    pointer-events: none;
+  }
+  .cell.point.p1::after { border-color: var(--point); box-shadow: inset 0 0 0 1px var(--p1-dim); }
+  .cell.point.p2::after { border-color: var(--point); box-shadow: inset 0 0 0 1px var(--p2-dim); }
+  .cell.selected { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 1; }
+  .cell.target-replicate { background: #2a5a3a !important; }
+  .cell.target-move { background: #3a4a7a !important; }
+  .cell:hover.target-replicate { background: #3a7a4a !important; }
+  .cell:hover.target-move { background: #4a6aaa !important; }
+
+  .stat-row { display: flex; justify-content: space-between; font-size: 13px; margin: 4px 0; }
+  .stat-row .lbl { color: var(--muted); }
+  .stat-row .val { font-weight: 600; }
+
+  .controls { display: flex; flex-direction: column; gap: 6px; }
+  button {
+    background: #2a3450;
+    border: 1px solid #3a4470;
+    color: var(--text);
+    padding: 8px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 13px;
+    text-align: left;
+  }
+  button:hover:not(:disabled) { background: #3a4470; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.active { background: var(--accent); color: #0a1020; border-color: var(--accent); }
+  button .cost { float: right; color: var(--point); }
+
+  .hand { display: flex; flex-wrap: wrap; gap: 6px; }
+  .card {
+    background: #2a3450;
+    border: 1px solid #4a5478;
+    border-radius: 5px;
+    padding: 6px 8px;
+    font-size: 11px;
+    cursor: pointer;
+    width: calc(50% - 3px);
+    transition: transform 0.1s;
+  }
+  .card:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .card.active { border-color: var(--accent); background: #3a5560; }
+  .card .name { font-weight: 600; color: var(--accent); font-size: 12px; }
+  .card .desc { color: var(--muted); margin-top: 2px; line-height: 1.3; }
+
+  .log {
+    height: 200px;
+    overflow-y: auto;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--muted);
+    font-family: "SF Mono", Monaco, monospace;
+  }
+  .log .p1 { color: var(--p1); }
+  .log .p2 { color: var(--p2); }
+  .log .sys { color: var(--accent); }
+
+  #turn-indicator {
+    font-size: 16px;
+    font-weight: 700;
+    padding: 8px 16px;
+    border-radius: 6px;
+    background: var(--panel);
+    border: 2px solid var(--border);
+  }
+  #turn-indicator.p1 { border-color: var(--p1); color: var(--p1); }
+  #turn-indicator.p2 { border-color: var(--p2); color: var(--p2); }
+  .hint { font-size: 11px; color: var(--muted); font-style: italic; margin-top: 6px; }
+  kbd {
+    display: inline-block;
+    background: #0f1420;
+    border: 1px solid #4a5478;
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-size: 10px;
+    font-family: "SF Mono", Monaco, monospace;
+    color: var(--accent);
+    margin-right: 4px;
+  }
+  .card .kbd-slot {
+    display: inline-block;
+    background: #0f1420;
+    border: 1px solid #4a5478;
+    border-radius: 3px;
+    padding: 0 4px;
+    font-size: 9px;
+    color: var(--accent);
+    float: right;
+  }
+  #end-turn { background: #3a5a3a; border-color: #5a8a5a; font-weight: 600; text-align: center; margin-top: 8px; }
+  #end-turn:hover:not(:disabled) { background: #5a8a5a; }
+
+  .overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.8);
+    display: none;
+    align-items: center; justify-content: center;
+    z-index: 100;
+  }
+  .overlay.show { display: flex; }
+  .overlay .card-box {
+    background: var(--panel);
+    border: 2px solid var(--accent);
+    border-radius: 10px;
+    padding: 30px 50px;
+    text-align: center;
+  }
+  .overlay h1 { font-size: 32px; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+
+<div class="side">
+  <div class="panel">
+    <h1>세균전 전략 <span style="color:var(--muted);font-size:12px;font-weight:normal">v0.1</span></h1>
+    <div style="font-size:11px;color:var(--muted);line-height:1.5">
+      13×13 / 솔로 (vs AI) / 턴제
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>당신 <span style="color:var(--p1)">●</span></h2>
+    <div class="stat-row"><span class="lbl">자원</span><span class="val" id="p1-res">0</span></div>
+    <div class="stat-row"><span class="lbl">세포</span><span class="val" id="p1-cells">0</span></div>
+    <div class="stat-row"><span class="lbl">요충지</span><span class="val" id="p1-points">0</span></div>
+    <div class="stat-row"><span class="lbl">덱 / 손패</span><span class="val"><span id="p1-deck">0</span> / <span id="p1-hand">0</span></span></div>
+  </div>
+
+  <div class="panel">
+    <h2>상대 <span style="color:var(--p2)">●</span></h2>
+    <div class="stat-row"><span class="lbl">자원</span><span class="val" id="p2-res">0</span></div>
+    <div class="stat-row"><span class="lbl">세포</span><span class="val" id="p2-cells">0</span></div>
+    <div class="stat-row"><span class="lbl">요충지</span><span class="val" id="p2-points">0</span></div>
+  </div>
+
+  <div class="panel">
+    <h2>공유 풀</h2>
+    <div class="stat-row"><span class="lbl">자원</span><span class="val" id="shared-res">0</span></div>
+    <div style="font-size:10px;color:var(--muted);margin-top:4px">중앙 요충지에서 턴마다 +1</div>
+  </div>
+</div>
+
+<div class="board-wrap">
+  <div id="turn-indicator" class="p1">당신의 턴 · 턴 1</div>
+  <div id="board"></div>
+  <div class="panel" style="width: 520px;">
+    <h2>로그</h2>
+    <div class="log" id="log"></div>
+  </div>
+</div>
+
+<div class="side">
+  <div class="panel">
+    <h2>액션</h2>
+    <div class="controls">
+      <button data-action="replicate"><kbd>Q</kbd> 복제 (인접 1칸) <span class="cost">1자원</span></button>
+      <button data-action="move"><kbd>W</kbd> 이동 (2칸 점프) <span class="cost">2자원</span></button>
+      <button data-action="draw"><kbd>E</kbd> 카드 뽑기 <span class="cost">3자원</span></button>
+      <button id="end-turn"><kbd>Space</kbd> 턴 종료</button>
+    </div>
+    <div class="hint" id="hint">셀을 클릭한 뒤 액션 선택.</div>
+  </div>
+
+  <div class="panel">
+    <h2>손패 (<span id="hand-count">0</span>/7)</h2>
+    <div class="hand" id="hand"></div>
+  </div>
+
+  <div class="panel">
+    <h2>규칙 요약</h2>
+    <div style="font-size:11px; color:var(--muted); line-height:1.6">
+      • 복제: 인접 8방향으로 세포 증식, 주변 적 감염<br>
+      • 이동: 2칸 점프(원위치 유지 안됨), 도착지 주변 적 감염<br>
+      • 자원: 기본 3 + 세포÷5 + 요충지×2<br>
+      • 덱 소진 시 전 자원 소모로 리셋<br>
+      • 승리: 상대 0셀 / 움직임 불가 시 셀 수 비교
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="card-box">
+    <h1 id="result-title">게임 종료</h1>
+    <p id="result-msg" style="color:var(--muted);margin-bottom:20px"></p>
+    <button onclick="location.reload()">다시 플레이</button>
+  </div>
+</div>
+
+<div class="overlay show" id="intro">
+  <div class="card-box" style="max-width: 560px; text-align: left; padding: 30px 40px;">
+    <h1 style="text-align:center;">세균전 전략 프로토타입</h1>
+    <p style="color:var(--muted); text-align:center; margin-bottom: 20px;">13×13 그리드 · 1인 vs AI · 턴제</p>
+
+    <h2 style="margin-top:0;">🎯 목표</h2>
+    <div style="font-size:12px; line-height:1.7; color:var(--text);">
+      상대 세포를 모두 소멸시키거나 움직임을 봉쇄하면 승리. 게임 종료 시 셀 수가 많은 쪽이 이깁니다.
+    </div>
+
+    <h2>⚙️ 매 턴 자원 획득</h2>
+    <div style="font-size:12px; line-height:1.7; color:var(--text);">
+      <b>기본 3</b> + 보유 세포 ÷ 5 + 점유 요충지 × 2<br>
+      <span style="color:var(--p2);">※ 미사용 자원은 턴 종료 시 반환됩니다.</span>
+    </div>
+
+    <h2>🎮 액션 (키보드)</h2>
+    <div style="font-size:12px; line-height:1.8; color:var(--text);">
+      <kbd>Q</kbd> 복제 — 인접 1칸에 세포 증식 (1자원)<br>
+      <kbd>W</kbd> 이동 — 2칸 점프 (2자원)<br>
+      <kbd>E</kbd> 카드 뽑기 — 덱에서 1장 (3자원)<br>
+      <kbd>1</kbd>~<kbd>7</kbd> 손패 카드 사용<br>
+      <kbd>Space</kbd> 턴 종료<br>
+      <span style="color:var(--muted);">자원이 허용되는 한 턴당 여러 액션 가능</span>
+    </div>
+
+    <h2>🦠 핵심 규칙: 감염</h2>
+    <div style="font-size:12px; line-height:1.7; color:var(--text);">
+      복제/이동으로 새로 만든 세포 <b>주변 8칸의 적 세포는 내 색으로 전염</b>됩니다. 적진과 가까울수록 폭발적 전환이 가능합니다.
+    </div>
+
+    <h2>⭐ 요충지 (노란 테두리)</h2>
+    <div style="font-size:12px; line-height:1.7; color:var(--text);">
+      점유 시 턴마다 +2 자원. 중앙 요충지는 공유 풀에 +1 적립(2:2 확장용).
+    </div>
+
+    <h2>🎴 덱</h2>
+    <div style="font-size:12px; line-height:1.7; color:var(--text);">
+      시작 시 3장 지급 · 손패 상한 7장 · 덱 소진 시 전체 자원 소모로 리셋
+    </div>
+
+    <div style="text-align:center; margin-top:24px;">
+      <button onclick="document.getElementById('intro').classList.remove('show')" style="padding:10px 30px; background:var(--accent); color:#0a1020; font-weight:600; border:none;">시작하기</button>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+const N = 13;
+const HAND_MAX = 7;
+const STRATEGIC_POINTS = [
+  [6, 6],   // center (shared)
+  [3, 3],
+  [3, 9],
+  [9, 3],
+  [9, 9],
+];
+const SHARED_POINT_IDX = 0;
+
+// --- Card definitions ---
+const CARDS = {
+  harvest: { name: '채굴', desc: '자원 +3', play: (g) => { g.players[g.turn].res += 3; log(`${pname(g.turn)} 채굴 → +3자원`, g.turn); } },
+  expand:  { name: '확장', desc: '즉시 복제 3회 (연쇄)', play: (g) => { g.freeReplicates += 3; log(`${pname(g.turn)} 확장 → 무료 복제 3회`, g.turn); } },
+  scout:   { name: '정찰', desc: '카드 2장 드로우', play: (g) => { draw(g.turn); draw(g.turn); log(`${pname(g.turn)} 정찰 → 2장 드로우`, g.turn); } },
+  charge:  { name: '돌진', desc: '무료 이동 2회', play: (g) => { g.freeMoves += 2; log(`${pname(g.turn)} 돌진 → 무료 이동 2회`, g.turn); } },
+  bloom:   { name: '증식', desc: '내 세포 하나 주변 8칸 모두 복제', play: (g) => { g.pendingBloom = true; setHint('증식 대상(내 세포) 선택'); } },
+  plague:  { name: '역병', desc: '상대 세포 2개 랜덤 제거', play: (g) => {
+    const enemy = 1 - g.turn;
+    const cells = allCells(enemy).filter(([r,c]) => !isStrategic(r,c));
+    for (let i = 0; i < 2 && cells.length; i++) {
+      const idx = Math.floor(Math.random() * cells.length);
+      const [r,c] = cells.splice(idx, 1)[0];
+      g.board[r][c] = -1;
+    }
+    log(`${pname(g.turn)} 역병 → 상대 세포 2개 제거`, g.turn);
+  }},
+};
+
+function starterDeck() {
+  return shuffle([
+    'harvest','harvest','expand','expand',
+    'scout','charge','charge','bloom','plague','plague',
+  ]);
+}
+
+// --- Game state ---
+const state = {
+  board: Array.from({length: N}, () => Array(N).fill(-1)), // -1 empty, 0 p1, 1 p2
+  turn: 0,
+  turnNumber: 1,
+  players: [
+    { res: 0, deck: [], hand: [] },
+    { res: 0, deck: [], hand: [] },
+  ],
+  shared: 0,
+  selected: null,
+  action: null,
+  pendingCard: null,
+  pendingBloom: false,
+  freeReplicates: 0,
+  freeMoves: 0,
+  over: false,
+};
+
+// --- Init ---
+function init() {
+  state.board[0][0] = 0;
+  state.board[0][1] = 0;
+  state.board[N-1][N-1] = 1;
+  state.board[N-1][N-2] = 1;
+
+  state.players[0].deck = starterDeck();
+  state.players[1].deck = starterDeck();
+  for (let i = 0; i < 3; i++) { draw(0); draw(1); }
+
+  startTurn();
+  render();
+}
+
+function startTurn() {
+  const p = state.turn;
+  const cellCount = countCells(p);
+  const points = countPoints(p);
+  const base = 3;
+  const territory = Math.floor(cellCount / 5);
+  const pointBonus = points * 2;
+  // 미사용 자원은 턴 종료 시 반환되므로 매 턴 시작 시 재설정
+  state.players[p].res = base + territory + pointBonus;
+
+  // Shared pool: center point controller gets +1 to shared
+  const [cr, cc] = STRATEGIC_POINTS[SHARED_POINT_IDX];
+  if (state.board[cr][cc] === p) state.shared += 1;
+
+  log(`<span class="sys">─ 턴 ${state.turnNumber} · ${pname(p)} 시작 · +${base+territory+pointBonus}자원 (기본${base}+영토${territory}+요충지${pointBonus})</span>`);
+  state.freeReplicates = 0;
+  state.freeMoves = 0;
+
+  checkGameOver();
+  if (state.over) return;
+
+  if (p === 1) setTimeout(aiTurn, 500);
+}
+
+function endTurn() {
+  if (state.over) return;
+  clearTargets();
+  state.selected = null;
+  state.action = null;
+  state.pendingCard = null;
+  state.pendingBloom = false;
+  state.turn = 1 - state.turn;
+  if (state.turn === 0) state.turnNumber++;
+  startTurn();
+  render();
+}
+
+// --- Actions ---
+function canReplicate(p, sr, sc, dr, dc) {
+  if (state.board[sr][sc] !== p) return false;
+  if (state.board[dr][dc] !== -1) return false;
+  return Math.max(Math.abs(dr-sr), Math.abs(dc-sc)) === 1;
+}
+function canMove(p, sr, sc, dr, dc) {
+  if (state.board[sr][sc] !== p) return false;
+  if (state.board[dr][dc] !== -1) return false;
+  return Math.max(Math.abs(dr-sr), Math.abs(dc-sc)) === 2;
+}
+function infect(p, r, c) {
+  let count = 0;
+  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+    if (dr === 0 && dc === 0) continue;
+    const nr = r+dr, nc = c+dc;
+    if (nr<0||nr>=N||nc<0||nc>=N) continue;
+    if (state.board[nr][nc] === 1-p) { state.board[nr][nc] = p; count++; }
+  }
+  return count;
+}
+function doReplicate(p, sr, sc, dr, dc) {
+  state.board[dr][dc] = p;
+  const inf = infect(p, dr, dc);
+  log(`${pname(p)} 복제 (${sr},${sc})→(${dr},${dc})${inf?` · 감염 ${inf}`:''}`, p);
+}
+function doMove(p, sr, sc, dr, dc) {
+  state.board[sr][sc] = -1;
+  state.board[dr][dc] = p;
+  const inf = infect(p, dr, dc);
+  log(`${pname(p)} 이동 (${sr},${sc})→(${dr},${dc})${inf?` · 감염 ${inf}`:''}`, p);
+}
+
+// --- Cards ---
+function draw(p) {
+  const player = state.players[p];
+  if (player.hand.length >= HAND_MAX) return false;
+  if (player.deck.length === 0) {
+    const cost = player.res;
+    player.res = 0;
+    player.deck = starterDeck();
+    log(`${pname(p)} 덱 리셋 (자원 ${cost} 소모)`, p);
+  }
+  player.hand.push(player.deck.pop());
+  return true;
+}
+
+function playCard(p, idx) {
+  const card = state.players[p].hand[idx];
+  if (!card) return;
+  state.players[p].hand.splice(idx, 1);
+  CARDS[card].play(state);
+  render();
+}
+
+// --- AI ---
+function aiTurn() {
+  if (state.over || state.turn !== 1) return;
+  const p = 1;
+  const player = state.players[p];
+
+  // Try to play harvest/scout cards when they make sense
+  for (let i = player.hand.length - 1; i >= 0; i--) {
+    const c = player.hand[i];
+    if (c === 'harvest' && player.res < 3) { playCard(p, i); break; }
+    if (c === 'scout' && player.hand.length < 5) { playCard(p, i); break; }
+  }
+
+  let guard = 30;
+  while (guard-- > 0) {
+    // Find best replicate: prioritize infections, then expansion toward strategic points
+    const myCells = allCells(p);
+    let best = null, bestScore = -1;
+    for (const [r,c] of myCells) {
+      for (let dr=-1; dr<=1; dr++) for (let dc=-1; dc<=1; dc++) {
+        if (dr===0 && dc===0) continue;
+        const nr=r+dr, nc=c+dc;
+        if (nr<0||nr>=N||nc<0||nc>=N) continue;
+        if (state.board[nr][nc] !== -1) continue;
+        // score = infections possible + strategic proximity
+        let infCount = 0;
+        for (let ir=-1; ir<=1; ir++) for (let ic=-1; ic<=1; ic++) {
+          const ar=nr+ir, ac=nc+ic;
+          if (ar<0||ar>=N||ac<0||ac>=N) continue;
+          if (state.board[ar][ac] === 1-p) infCount++;
+        }
+        let score = infCount * 10;
+        if (isStrategic(nr,nc)) score += 8;
+        // Encourage spread
+        score += Math.random() * 0.5;
+        if (score > bestScore) { bestScore = score; best = [r,c,nr,nc]; }
+      }
+    }
+
+    if (!best) break;
+
+    // Play expand card if hand has it and infections are available
+    const expandIdx = player.hand.indexOf('expand');
+    if (expandIdx >= 0 && bestScore >= 10 && player.res >= 1) {
+      playCard(p, expandIdx);
+    }
+    const plagueIdx = player.hand.indexOf('plague');
+    if (plagueIdx >= 0 && countCells(0) >= 5) {
+      playCard(p, plagueIdx);
+    }
+
+    if (state.freeReplicates > 0) {
+      doReplicate(p, best[0], best[1], best[2], best[3]);
+      state.freeReplicates--;
+    } else if (player.res >= 1) {
+      player.res -= 1;
+      doReplicate(p, best[0], best[1], best[2], best[3]);
+    } else {
+      break;
+    }
+    render();
+    if (checkGameOver()) return;
+  }
+
+  setTimeout(() => { if (!state.over) endTurn(); }, 400);
+}
+
+// --- Helpers ---
+function allCells(p) {
+  const out = [];
+  for (let r=0; r<N; r++) for (let c=0; c<N; c++) if (state.board[r][c]===p) out.push([r,c]);
+  return out;
+}
+function countCells(p) { return allCells(p).length; }
+function isStrategic(r,c) { return STRATEGIC_POINTS.some(([pr,pc]) => pr===r && pc===c); }
+function countPoints(p) {
+  let n = 0;
+  for (const [r,c] of STRATEGIC_POINTS) if (state.board[r][c]===p) n++;
+  return n;
+}
+function pname(p) { return p===0 ? '<span class="p1">당신</span>' : '<span class="p2">상대</span>'; }
+function shuffle(a) { a = a.slice(); for (let i=a.length-1; i>0; i--) { const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+
+function log(msg, p) {
+  const el = document.getElementById('log');
+  const div = document.createElement('div');
+  div.innerHTML = msg;
+  el.appendChild(div);
+  el.scrollTop = el.scrollHeight;
+}
+function setHint(msg) { document.getElementById('hint').textContent = msg; }
+
+function checkGameOver() {
+  const c0 = countCells(0), c1 = countCells(1);
+  if (c0 === 0 || c1 === 0) {
+    endGame(c0 > c1 ? 0 : (c1 > c0 ? 1 : -1));
+    return true;
+  }
+  return false;
+}
+function endGame(winner) {
+  state.over = true;
+  document.getElementById('overlay').classList.add('show');
+  document.getElementById('result-title').textContent =
+    winner === 0 ? '승리!' : winner === 1 ? '패배' : '무승부';
+  document.getElementById('result-msg').textContent =
+    `최종 세포: 당신 ${countCells(0)} / 상대 ${countCells(1)}`;
+}
+
+// --- UI ---
+const boardEl = document.getElementById('board');
+for (let r=0; r<N; r++) for (let c=0; c<N; c++) {
+  const d = document.createElement('div');
+  d.className = 'cell';
+  d.dataset.r = r; d.dataset.c = c;
+  d.addEventListener('click', () => onCellClick(r,c));
+  boardEl.appendChild(d);
+}
+
+function onCellClick(r, c) {
+  if (state.turn !== 0 || state.over) return;
+  const p = 0;
+  const cell = state.board[r][c];
+
+  // Bloom pending: select own cell to bloom around it
+  if (state.pendingBloom) {
+    if (cell === p) {
+      let done = 0;
+      for (let dr=-1; dr<=1; dr++) for (let dc=-1; dc<=1; dc++) {
+        if (dr===0 && dc===0) continue;
+        const nr=r+dr, nc=c+dc;
+        if (nr<0||nr>=N||nc<0||nc>=N) continue;
+        if (state.board[nr][nc] === -1) {
+          state.board[nr][nc] = p;
+          infect(p, nr, nc);
+          done++;
+        }
+      }
+      log(`${pname(p)} 증식 → ${done}셀 생성`, p);
+      state.pendingBloom = false;
+      setHint('셀을 클릭한 뒤 액션 선택.');
+      render();
+      checkGameOver();
+    }
+    return;
+  }
+
+  // If clicking own cell: select it
+  if (cell === p) {
+    state.selected = [r,c];
+    state.action = null;
+    render();
+    setHint('액션을 선택하세요 (복제/이동).');
+    return;
+  }
+
+  // If target cell and action set
+  if (!state.selected || !state.action) return;
+  const [sr, sc] = state.selected;
+  if (state.action === 'replicate' && canReplicate(p, sr, sc, r, c)) {
+    const cost = state.freeReplicates > 0 ? 0 : 1;
+    if (state.players[p].res < cost) return;
+    if (cost > 0) state.players[p].res -= cost;
+    else state.freeReplicates--;
+    doReplicate(p, sr, sc, r, c);
+    render();
+    checkGameOver();
+  } else if (state.action === 'move' && canMove(p, sr, sc, r, c)) {
+    const cost = state.freeMoves > 0 ? 0 : 2;
+    if (state.players[p].res < cost) return;
+    if (cost > 0) state.players[p].res -= cost;
+    else state.freeMoves--;
+    doMove(p, sr, sc, r, c);
+    state.selected = [r,c];
+    render();
+    checkGameOver();
+  }
+}
+
+document.querySelectorAll('button[data-action]').forEach(b => {
+  b.addEventListener('click', () => {
+    if (state.turn !== 0 || state.over) return;
+    const act = b.dataset.action;
+    if (act === 'draw') {
+      if (state.players[0].res < 3) return;
+      state.players[0].res -= 3;
+      draw(0);
+      log(`${pname(0)} 카드 뽑기`, 0);
+      render();
+      return;
+    }
+    state.action = act;
+    setHint(act === 'replicate' ? '인접 빈칸 클릭(비용 1).' : '2칸 거리 빈칸 클릭(비용 2).');
+    render();
+  });
+});
+
+document.getElementById('end-turn').addEventListener('click', endTurn);
+
+// 키보드 단축키
+document.addEventListener('keydown', (e) => {
+  if (state.turn !== 0 || state.over) return;
+  if (document.getElementById('intro').classList.contains('show')) {
+    if (e.code === 'Space' || e.key === 'Enter') {
+      document.getElementById('intro').classList.remove('show');
+      e.preventDefault();
+    }
+    return;
+  }
+  const k = e.key.toLowerCase();
+  if (k === 'q') { triggerAction('replicate'); e.preventDefault(); }
+  else if (k === 'w') { triggerAction('move'); e.preventDefault(); }
+  else if (k === 'e') { triggerAction('draw'); e.preventDefault(); }
+  else if (e.code === 'Space') { endTurn(); e.preventDefault(); }
+  else if (k === 'escape') { state.action = null; state.selected = null; state.pendingBloom = false; setHint('셀을 클릭한 뒤 액션 선택.'); render(); }
+  else if (/^[1-7]$/.test(k)) {
+    const idx = parseInt(k) - 1;
+    if (idx < state.players[0].hand.length) playCard(0, idx);
+  }
+});
+
+function triggerAction(act) {
+  if (state.turn !== 0 || state.over) return;
+  if (act === 'draw') {
+    if (state.players[0].res < 3 || state.players[0].hand.length >= HAND_MAX) return;
+    state.players[0].res -= 3;
+    draw(0);
+    log(`${pname(0)} 카드 뽑기`, 0);
+    render();
+    return;
+  }
+  state.action = act;
+  setHint(act === 'replicate' ? '인접 빈칸 클릭(비용 1).' : '2칸 거리 빈칸 클릭(비용 2).');
+  render();
+}
+
+function clearTargets() {
+  document.querySelectorAll('.cell').forEach(e => {
+    e.classList.remove('selected','target-replicate','target-move');
+  });
+}
+
+function render() {
+  // Board
+  for (let r=0; r<N; r++) for (let c=0; c<N; c++) {
+    const el = boardEl.children[r*N+c];
+    el.className = 'cell';
+    if (state.board[r][c] === 0) el.classList.add('p1');
+    else if (state.board[r][c] === 1) el.classList.add('p2');
+    if (isStrategic(r,c)) el.classList.add('point');
+  }
+
+  // Selection / targets
+  if (state.selected && state.turn === 0) {
+    const [sr, sc] = state.selected;
+    boardEl.children[sr*N+sc].classList.add('selected');
+    if (state.action === 'replicate') {
+      for (let dr=-1; dr<=1; dr++) for (let dc=-1; dc<=1; dc++) {
+        if (dr===0 && dc===0) continue;
+        const r=sr+dr, c=sc+dc;
+        if (r<0||r>=N||c<0||c>=N) continue;
+        if (state.board[r][c]===-1) boardEl.children[r*N+c].classList.add('target-replicate');
+      }
+    } else if (state.action === 'move') {
+      for (let dr=-2; dr<=2; dr++) for (let dc=-2; dc<=2; dc++) {
+        if (Math.max(Math.abs(dr),Math.abs(dc))!==2) continue;
+        const r=sr+dr, c=sc+dc;
+        if (r<0||r>=N||c<0||c>=N) continue;
+        if (state.board[r][c]===-1) boardEl.children[r*N+c].classList.add('target-move');
+      }
+    }
+  }
+
+  // Stats
+  document.getElementById('p1-res').textContent = state.players[0].res;
+  document.getElementById('p2-res').textContent = state.players[1].res;
+  document.getElementById('p1-cells').textContent = countCells(0);
+  document.getElementById('p2-cells').textContent = countCells(1);
+  document.getElementById('p1-points').textContent = countPoints(0);
+  document.getElementById('p2-points').textContent = countPoints(1);
+  document.getElementById('p1-deck').textContent = state.players[0].deck.length;
+  document.getElementById('p1-hand').textContent = state.players[0].hand.length;
+  document.getElementById('shared-res').textContent = state.shared;
+  document.getElementById('hand-count').textContent = state.players[0].hand.length;
+
+  // Hand
+  const handEl = document.getElementById('hand');
+  handEl.innerHTML = '';
+  state.players[0].hand.forEach((cid, i) => {
+    const c = CARDS[cid];
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `<div class="name">${c.name}<span class="kbd-slot">${i+1}</span></div><div class="desc">${c.desc}</div>`;
+    el.addEventListener('click', () => {
+      if (state.turn !== 0 || state.over) return;
+      playCard(0, i);
+    });
+    handEl.appendChild(el);
+  });
+
+  // Turn indicator + buttons
+  const ti = document.getElementById('turn-indicator');
+  ti.className = state.turn === 0 ? 'p1' : 'p2';
+  ti.textContent = `${state.turn === 0 ? '당신의' : '상대의'} 턴 · 턴 ${state.turnNumber}`;
+
+  document.querySelectorAll('button[data-action]').forEach(b => {
+    b.classList.toggle('active', state.action === b.dataset.action);
+    const act = b.dataset.action;
+    const r = state.players[0].res;
+    if (state.turn !== 0) b.disabled = true;
+    else if (act === 'replicate') b.disabled = r < 1 && state.freeReplicates === 0;
+    else if (act === 'move') b.disabled = r < 2 && state.freeMoves === 0;
+    else if (act === 'draw') b.disabled = r < 3 || state.players[0].hand.length >= HAND_MAX;
+  });
+  document.getElementById('end-turn').disabled = state.turn !== 0;
+}
+
+init();
+</script>
+</body>
+</html>
